@@ -1,0 +1,105 @@
+from django.contrib import admin, messages
+from django.core.exceptions import ValidationError
+
+from core.models import format_base
+
+from .models import Sale, SaleLine
+from .services import cancel_sale, confirm_sale
+
+
+class SaleLineInline(admin.TabularInline):
+    model = SaleLine
+    extra = 1
+    readonly_fields = ("net_price_display",)
+
+    @admin.display(description="مبلغ خالص")
+    def net_price_display(self, obj):
+        if obj.pk is None:
+            return "-"
+        return format_base(obj.net_price)
+
+    def has_add_permission(self, request, obj=None):
+        if obj is not None and not obj.is_draft:
+            return False
+        return super().has_add_permission(request, obj)
+
+    def has_change_permission(self, request, obj=None):
+        if obj is not None and not obj.is_draft:
+            return False
+        return super().has_change_permission(request, obj)
+
+    def has_delete_permission(self, request, obj=None):
+        if obj is not None and not obj.is_draft:
+            return False
+        return super().has_delete_permission(request, obj)
+
+
+@admin.register(Sale)
+class SaleAdmin(admin.ModelAdmin):
+    list_display = (
+        "date",
+        "customer",
+        "seller",
+        "invoice_no",
+        "status",
+        "subtotal_display",
+    )
+    list_filter = ("status",)
+    search_fields = ("invoice_no", "customer__name", "seller__name")
+    inlines = (SaleLineInline,)
+    actions = ("confirm_selected", "cancel_selected")
+
+    @admin.display(description="جمع")
+    def subtotal_display(self, obj):
+        return format_base(obj.subtotal)
+
+    def get_readonly_fields(self, request, obj=None):
+        fields = ["status"]
+        if obj is not None and not obj.is_draft:
+            fields += ["customer", "seller", "date"]
+        return tuple(fields)
+
+    def has_delete_permission(self, request, obj=None):
+        if obj is not None and not obj.is_draft:
+            return False
+        return super().has_delete_permission(request, obj)
+
+    @admin.action(description="ثبت فاکتورهای فروش انتخاب‌شده")
+    def confirm_selected(self, request, queryset):
+        done = 0
+        for sale in queryset:
+            try:
+                confirm_sale(sale, user=request.user)
+            except ValidationError as error:
+                reason = " ".join(error.messages)
+                self.message_user(
+                    request,
+                    f"فاکتور {sale.customer.name} ({sale.date}): {reason}",
+                    messages.ERROR,
+                )
+            else:
+                done += 1
+        if done > 0:
+            self.message_user(request, f"{done} فاکتور فروش ثبت شد.")
+        else:
+            self.message_user(request, "فاکتوری ثبت نشد", messages.ERROR)
+
+    @admin.action(description="ابطال فاکتورهای فروش انتخاب‌شده")
+    def cancel_selected(self, request, queryset):
+        done = 0
+        for sale in queryset:
+            try:
+                cancel_sale(sale, user=request.user)
+            except ValidationError as error:
+                reason = " ".join(error.messages)
+                self.message_user(
+                    request,
+                    f"فاکتور {sale.customer.name} ({sale.date}): {reason}",
+                    messages.ERROR,
+                )
+            else:
+                done += 1
+        if done > 0:
+            self.message_user(request, f"{done} فاکتور فروش باطل شد.")
+        else:
+            self.message_user(request, "فاکتوری باطل نشد", messages.ERROR)

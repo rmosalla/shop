@@ -1,0 +1,116 @@
+from django.core.exceptions import ValidationError
+from django.db import transaction
+
+from core.models import Period
+from inventory.models import Unit
+from ledger.models import LedgerEntry
+from sales.models import Sale
+
+SALE_REF = Sale._meta.label
+
+
+def _title(sale):
+    return sale.invoice_no or f"#{sale.pk}"
+
+
+def _record_sale_receivable(sale, total, user):
+    """طلب ما از مشتری را در دفتر کل ثبت می‌کند (فروش رایگان ردیف نمی‌سازد)."""
+    if total == 0:
+        return None
+    entry = LedgerEntry(
+        party=sale.customer,
+        date=sale.date,
+        kind=LedgerEntry.Kind.SALE,
+        description=f"فاکتور فروش {_title(sale)}",
+        amount=total,
+        currency=_base_currency_code(),
+        exchange_rate=1,
+        base_amount=total,
+        ref_model=SALE_REF,
+        ref_id=sale.pk,
+        created_by=user,
+    )
+    entry.full_clean()
+    entry.save()
+    return entry
+
+
+def _base_currency_code():
+    from core.models import get_base_currency_code
+
+    return get_base_currency_code()
+
+
+def _reverse_sale_receivable(sale, user):
+    original = LedgerEntry.objects.filter(
+        ref_model=SALE_REF, ref_id=sale.pk, kind=LedgerEntry.Kind.SALE
+    ).first()
+    if original is None:
+        return None
+    entry = LedgerEntry(
+        party=original.party,
+        date=original.date,
+        kind=LedgerEntry.Kind.REVERSAL,
+        description=f"ابطال فاکتور فروش {_title(sale)}",
+        amount=-original.amount,
+        currency=original.currency,
+        exchange_rate=original.exchange_rate,
+        base_amount=-original.base_amount,
+        ref_model=SALE_REF,
+        ref_id=sale.pk,
+        reverses=original,
+        created_by=user,
+    )
+    entry.save()
+    return entry
+
+
+def confirm_sale(sale, user=None):
+    """فاکتور فروش پیش‌نویس را ثبت می‌کند:دستگاه‌ها فروخته می‌شوند و طلب مشتری ثبت می‌شود."""
+    with transaction.atomic():
+        if sale.pk is None or not sale.is_draft:
+            raise ValidationError("فقط فاکتور فروش پیش‌نویس قابل ثبت است.")
+        sale.full_clean()
+        lines = list(sale.lines.select_related("unit"))
+        if not lines:
+            raise ValidationError("فاکتور بدون ردیف قابل ثبت نیست.")
+        total = 0
+        for line in lines:
+            line.full_clean()
+            unit = Unit.objects.select_for_update().get(pk=line.unit_id)
+            if unit.status != Unit.Status.IN_STOCK:
+                raise ValidationError(f"دستگاه {unit.uid} در انبار موجود نیست.")
+            line.cost_base = unit.cost_base
+            line.save()
+            unit.status = Unit.Status.SOLD
+            unit.save()
+            total += line.net_price
+        _record_sale_receivable(sale, total, user)
+        sale.status = Sale.Status.CONFIRMED
+        sale.save()
+        return lines
+
+
+def cancel_sale(sale, user=None):
+    """فاکتور فروش ثبت‌شده را باطل می‌کند: دستگاه‌ها به انبار برمی‌گردند."""
+    with transaction.atomic():
+        is_confirmed = Sale.objects.filter(
+            pk=sale.pk, status=Sale.Status.CONFIRMED
+        ).exists()
+        if not is_confirmed:
+            raise ValidationError("فقط فاکتور فروش ثبت‌شده قابل ابطال است.")
+        Period.assert_date_open(sale.date)
+        lines = list(sale.lines.select_related("unit"))
+        blocked = [line.unit for line in lines if line.unit.status != Unit.Status.SOLD]
+        if blocked:
+            codes = "، ".join(unit.uid for unit in blocked)
+            raise ValidationError(
+                f"وضعیت دستگاه‌های زیر تغییر کرده و فاکتور قابل ابطال نیست: {codes}"
+            )
+        for line in lines:
+            line.unit.status = Unit.Status.IN_STOCK
+            line.unit.save()
+        _reverse_sale_receivable(sale, user)
+        sale.status = Sale.Status.CANCELLED
+        sale.save()
+        return lines
