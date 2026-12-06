@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <title>ورود کالا از اکسل</title>
+  <style>
+    body { font-family: Tahoma, sans-serif; max-width: 760px; margin: 2rem auto; padding: 0 1rem; }
+    .errors { background: #fdecea; border: 1px solid #f5c2c0; padding: 1rem; border-radius: 6px; }
+    .success { background: #e8f5e9; border: 1px solid #b7dfb9; padding: 1rem; border-radius: 6px; }
+    button { padding: .5rem 1.2rem; }
+  </style>
+</head>
+<body>
+  <h1>ورود کالا از فایل اکسل</h1>
+  <p><a href="{% url 'data_import:template' %}">دانلود فایل نمونه</a></p>
+  <form method="post" enctype="multipart/form-data">
+    {% csrf_token %}
+    <input type="file" name="file" accept=".xlsx" required>
+    <button type="submit">بارگذاری</button>
+  </form>
+
+  {% if errors %}
+  <div class="errors">
+    <h2>فایل ثبت نشد. این خطاها را اصلاح کنید:</h2>
+    <ul>{% for error in errors %}<li>{{ error }}</li>{% endfor %}</ul>
+  </div>
+  {% endif %}
+
+  {% if result %}
+  <div class="success">
+    <h2>فایل با موفقیت وارد شد</h2>
+    <ul>
+      <li>کالای جدید: {{ result.products_created }}</li>
+      <li>کانفیگ جدید: {{ result.variants_created }}</li>
+      <li>قیمت به‌روزشده: {{ result.prices_updated }}</li>
+      <li>فاکتور خرید پیش‌نویس: {{ result.purchases_created }}</li>
+      <li>ردیف خرید: {{ result.lines_created }}</li>
+    </ul>
+    {% if result.purchases_created %}
+    <p><a href="{% url 'admin:purchasing_purchase_changelist' %}">رفتن به فاکتورهای خرید برای ثبت نهایی</a></p>
+    {% endif %}
+  </div>
+  {% endif %}
+
+  <p><a href="{% url 'admin:index' %}">بازگشت به مدیریت</a></p>
+</body>
+</html>

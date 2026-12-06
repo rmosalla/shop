@@ -44,6 +44,7 @@ INSTALLED_APPS = [
     "purchasing",
     "inventory",
     "ledger",
+    "data_import",
 ]
 AUTH_USER_MODEL = "accounts.User"
 LANGUAGE_CODE = "fa"
