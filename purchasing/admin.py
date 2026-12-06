@@ -113,23 +113,20 @@ class PurchaseAdmin(admin.ModelAdmin):
         units_count = 0
         for purchase in queryset:
             try:
-                units = confirm_purchase(purchase)
+                units = confirm_purchase(purchase, user=request.user)
             except ValidationError as error:
                 reason = " ".join(error.messages)
                 self.message_user(
                     request,
-                    f"فاکتور {purchase.supplier.name} به تاریخ"
-                    f"{purchase.date}: {reason}",
+                    f"فاکتور {purchase.supplier.name} ({purchase.date}): {reason}",
                     messages.ERROR,
                 )
             else:
                 done += 1
                 units_count += len(units)
-
         if done > 0:
             self.message_user(
-                request,
-                f"تعداد {done} فاکتور ثبت شد و {units_count} دستگاه ساخته شد",
+                request, f"{done} فاکتور ثبت شد و {units_count} دستگاه ساخته شد."
             )
         else:
             self.message_user(request, "فاکتوری ثبت نشد", messages.ERROR)
@@ -140,23 +137,20 @@ class PurchaseAdmin(admin.ModelAdmin):
         units_count = 0
         for purchase in queryset:
             try:
-                units = cancel_purchase(purchase)
+                units = cancel_purchase(purchase, user=request.user)
             except ValidationError as error:
                 reason = " ".join(error.messages)
                 self.message_user(
                     request,
-                    f"فاکتور {purchase.supplier.name} به تاریخ"
-                    f"{purchase.date}: {reason}",
+                    f"فاکتور {purchase.supplier.name} ({purchase.date}): {reason}",
                     messages.ERROR,
                 )
             else:
                 done += 1
                 units_count += len(units)
-
         if done > 0:
             self.message_user(
-                request,
-                f"تعداد {done} فاکتور و {units_count} دستگاه خارج شد",
+                request, f"{done} فاکتور باطل شد و {units_count} دستگاه خارج شد."
             )
         else:
             self.message_user(request, "فاکتوری باطل نشد", messages.ERROR)

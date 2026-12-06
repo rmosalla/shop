@@ -2,13 +2,70 @@ from django.core.exceptions import ValidationError
 from django.db import transaction
 
 from core.models import Period, round_to_base
+from ledger.models import LedgerEntry
 from purchasing.models import Purchase
 
 from .models import Unit, UnitOwnership
 
+PURCHASE_REF = Purchase._meta.label
 
-def confirm_purchase(purchase):
-    """فاکتور پیش‌نویس را ثبت می‌کند و برای هر عدد یک دستگاه می‌سازد."""
+
+def _title(purchase):
+    return purchase.invoice_no or f"#{purchase.pk}"
+
+
+def _record_purchase_debt(purchase, user):
+    """بدهی تأمین‌کننده را در دفتر کل ثبت می‌کند (فاکتور صفر ردیفی نمی‌سازد)."""
+    total = purchase.total
+    if total == 0:
+        return None
+    entry = LedgerEntry(
+        party=purchase.supplier,
+        date=purchase.date,
+        kind=LedgerEntry.Kind.PURCHASE,
+        description=f"فاکتور خرید {_title(purchase)}",
+        amount=-total,
+        currency=purchase.currency,
+        exchange_rate=purchase.exchange_rate,
+        base_amount=-purchase.total_base,
+        ref_model=PURCHASE_REF,
+        ref_id=purchase.pk,
+        created_by=user,
+    )
+    entry.full_clean()
+    entry.save()
+    return entry
+
+
+def _reverse_purchase_debt(purchase, user):
+    """ردیف بدهی فاکتور را با یک ردیف معکوس خنثی می‌کند (اگر ردیفی باشد)."""
+    original = LedgerEntry.objects.filter(
+        ref_model=PURCHASE_REF,
+        ref_id=purchase.pk,
+        kind=LedgerEntry.Kind.PURCHASE,
+    ).first()
+    if original is None:
+        return None
+    entry = LedgerEntry(
+        party=original.party,
+        date=original.date,
+        kind=LedgerEntry.Kind.REVERSAL,
+        description=f"ابطال فاکتور خرید {_title(purchase)}",
+        amount=-original.amount,
+        currency=original.currency,
+        exchange_rate=original.exchange_rate,
+        base_amount=-original.base_amount,
+        ref_model=PURCHASE_REF,
+        ref_id=purchase.pk,
+        reverses=original,
+        created_by=user,
+    )
+    entry.save()
+    return entry
+
+
+def confirm_purchase(purchase, user=None):
+    """فاکتور پیش‌نویس را ثبت می‌کند: دستگاه‌ها و بدهی تأمین‌کننده را می‌سازد."""
     with transaction.atomic():
         if purchase.pk is None or not purchase.is_draft:
             raise ValidationError("فقط فاکتور پیش‌نویس قابل ثبت است")
@@ -37,13 +94,14 @@ def confirm_purchase(purchase):
                         unit=unit, party=party, share_percent=percent
                     )
                 units.append(unit)
+        _record_purchase_debt(purchase, user)
         purchase.status = Purchase.Status.CONFIRMED
         purchase.save()
         return units
 
 
-def cancel_purchase(purchase):
-    """فاکتور ثبت‌شده را باطل می‌کند و دستگاه‌های آن را خارج می‌کند."""
+def cancel_purchase(purchase, user=None):
+    """فاکتور ثبت‌شده را باطل می‌کند، دستگاه‌ها را خارج و بدهی را خنثی می‌کند."""
     with transaction.atomic():
         is_confirmed = Purchase.objects.filter(
             pk=purchase.pk, status=Purchase.Status.CONFIRMED
@@ -61,6 +119,7 @@ def cancel_purchase(purchase):
         for unit in units:
             unit.status = Unit.Status.WRITTEN_OFF
             unit.save()
+        _reverse_purchase_debt(purchase, user)
         purchase.status = Purchase.Status.CANCELLED
         purchase.save()
         return units
