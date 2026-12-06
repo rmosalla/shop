@@ -1,10 +1,14 @@
+from decimal import Decimal
+
 from django.core.exceptions import ValidationError
 from django.db import transaction
 
-from core.models import Period
+from core.models import Period, get_base_currency_code
 from inventory.models import Unit
 from ledger.models import LedgerEntry
-from sales.models import Sale
+
+from .models import ProfitAllocation, Sale
+from .profit import split_profit
 
 SALE_REF = Sale._meta.label
 
@@ -23,7 +27,7 @@ def _record_sale_receivable(sale, total, user):
         kind=LedgerEntry.Kind.SALE,
         description=f"فاکتور فروش {_title(sale)}",
         amount=total,
-        currency=_base_currency_code(),
+        currency=get_base_currency_code(),
         exchange_rate=1,
         base_amount=total,
         ref_model=SALE_REF,
@@ -33,12 +37,6 @@ def _record_sale_receivable(sale, total, user):
     entry.full_clean()
     entry.save()
     return entry
-
-
-def _base_currency_code():
-    from core.models import get_base_currency_code
-
-    return get_base_currency_code()
 
 
 def _reverse_sale_receivable(sale, user):
@@ -65,8 +63,53 @@ def _reverse_sale_receivable(sale, user):
     return entry
 
 
+def _unit_shares(unit):
+    """سهم‌های ثبت‌شده‌ی دستگاه؛ باید جمعاً ۱۰۰ باشد."""
+    rows = list(unit.ownerships.select_related("party").order_by("id"))
+    total = sum((row.share_percent for row in rows), Decimal("0"))
+    if total != Decimal("100"):
+        raise ValidationError(
+            f"سهم‌های دستگاه {unit.uid} باید جمعاً ۱۰۰ باشد (الان {total} است)."
+        )
+    return [(row.party, row.share_percent) for row in rows]
+
+
+def _allocate_profit(sale, line, shares):
+    for party, percent, amount in split_profit(line.profit_base, shares):
+        ProfitAllocation.objects.create(
+            sale_line=line,
+            party=party,
+            kind=ProfitAllocation.Kind.SALE,
+            date=sale.date,
+            share_percent=percent,
+            amount_base=amount,
+        )
+
+
+def _reverse_allocations(sale):
+    originals = ProfitAllocation.objects.filter(
+        sale_line__sale=sale,
+        kind=ProfitAllocation.Kind.SALE,
+        reversed_by__isnull=True,
+    )
+    for original in originals:
+        ProfitAllocation.objects.create(
+            sale_line=original.sale_line,
+            party=original.party,
+            kind=ProfitAllocation.Kind.REVERSAL,
+            date=original.date,
+            share_percent=original.share_percent,
+            amount_base=-original.amount_base,
+            reverses=original,
+        )
+
+
 def confirm_sale(sale, user=None):
-    """فاکتور فروش پیش‌نویس را ثبت می‌کند:دستگاه‌ها فروخته می‌شوند و طلب مشتری ثبت می‌شود."""
+    """فاکتور فروش پیش‌نویس را ثبت می‌کند.
+
+    دستگاه‌ها فروخته می‌شوند، سود هر ردیف بین مالکان تقسیم می‌شود
+    و طلب مشتری در دفتر کل ثبت می‌شود.
+    """
     with transaction.atomic():
         if sale.pk is None or not sale.is_draft:
             raise ValidationError("فقط فاکتور فروش پیش‌نویس قابل ثبت است.")
@@ -74,16 +117,19 @@ def confirm_sale(sale, user=None):
         lines = list(sale.lines.select_related("unit"))
         if not lines:
             raise ValidationError("فاکتور بدون ردیف قابل ثبت نیست.")
-        total = 0
+        total = Decimal("0")
         for line in lines:
             line.full_clean()
             unit = Unit.objects.select_for_update().get(pk=line.unit_id)
             if unit.status != Unit.Status.IN_STOCK:
                 raise ValidationError(f"دستگاه {unit.uid} در انبار موجود نیست.")
+            shares = _unit_shares(unit)
             line.cost_base = unit.cost_base
+            line.profit_base = line.net_price - unit.cost_base
             line.save()
             unit.status = Unit.Status.SOLD
             unit.save()
+            _allocate_profit(sale, line, shares)
             total += line.net_price
         _record_sale_receivable(sale, total, user)
         sale.status = Sale.Status.CONFIRMED
@@ -111,6 +157,7 @@ def cancel_sale(sale, user=None):
             line.unit.status = Unit.Status.IN_STOCK
             line.unit.save()
         _reverse_sale_receivable(sale, user)
+        _reverse_allocations(sale)
         sale.status = Sale.Status.CANCELLED
         sale.save()
         return lines

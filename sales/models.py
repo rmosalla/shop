@@ -1,7 +1,7 @@
 from decimal import Decimal
 
 from django.core.exceptions import ValidationError
-from django.core.validators import MinValueValidator
+from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
 
 from core.models import Party, Period, TimeStamped, round_to_base
@@ -148,6 +148,14 @@ class SaleLine(TimeStamped):
         editable=False,
         verbose_name="بهای تمام‌شده‌ی دستگاه",
     )
+    profit_base = models.DecimalField(
+        max_digits=18,
+        decimal_places=2,
+        null=True,
+        blank=True,
+        editable=False,
+        verbose_name="سود ردیف",
+    )
 
     class Meta:
         ordering = ("id",)
@@ -239,3 +247,71 @@ class SaleLine(TimeStamped):
             raise ValidationError(
                 {"unit": "این دستگاه در فاکتور فروش پیش‌نویس دیگری است."}
             )
+
+
+class ProfitAllocation(TimeStamped):
+    """سهم یک مالک از سود (یا زیان) یک ردیف فروش. ویرایش و حذف ندارد."""
+
+    class Kind(models.TextChoices):
+        SALE = "sale", "فروش"
+        REVERSAL = "reversal", "ابطال"
+
+    sale_line = models.ForeignKey(
+        SaleLine,
+        on_delete=models.PROTECT,
+        related_name="allocations",
+        verbose_name="ردیف فروش",
+    )
+    party = models.ForeignKey(
+        Party,
+        on_delete=models.PROTECT,
+        related_name="profit_allocations",
+        verbose_name="شخص",
+    )
+    kind = models.CharField(max_length=10, choices=Kind.choices, verbose_name="نوع")
+    date = models.DateField(verbose_name="تاریخ")
+    share_percent = models.DecimalField(
+        max_digits=5,
+        decimal_places=2,
+        validators=[MinValueValidator(Decimal("0.01")), MaxValueValidator(100)],
+        verbose_name="سهم (٪)",
+    )
+    amount_base = models.DecimalField(
+        max_digits=18,
+        decimal_places=2,
+        verbose_name="مبلغ سهم",
+        help_text="برای زیان منفی است.",
+    )
+    reverses = models.OneToOneField(
+        "self",
+        null=True,
+        blank=True,
+        on_delete=models.PROTECT,
+        related_name="reversed_by",
+        verbose_name="ابطال‌کننده‌ی",
+    )
+
+    class Meta:
+        ordering = ("date", "id")
+        verbose_name = "سهم سود"
+        verbose_name_plural = "سهم‌های سود"
+
+    def __str__(self):
+        return f"{self.party.name}: {self.amount_base}"
+
+    def _check(self):
+        if self.amount_base is not None and self.amount_base == 0:
+            raise ValidationError({"amount_base": "مبلغ سهم نمی‌تواند صفر باشد."})
+
+    def save(self, *args, **kwargs):
+        if self.pk is not None:
+            raise ValidationError("سهم سود قابل ویرایش نیست.")
+        self._check()
+        super().save(*args, **kwargs)
+
+    def clean(self):
+        self._check()
+        super().clean()
+
+    def delete(self, *args, **kwargs):
+        raise ValidationError("سهم سود قابل حذف نیست.")

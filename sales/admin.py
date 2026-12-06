@@ -3,14 +3,14 @@ from django.core.exceptions import ValidationError
 
 from core.models import format_base
 
-from .models import Sale, SaleLine
+from .models import ProfitAllocation, Sale, SaleLine
 from .services import cancel_sale, confirm_sale
 
 
 class SaleLineInline(admin.TabularInline):
     model = SaleLine
     extra = 1
-    readonly_fields = ("net_price_display",)
+    readonly_fields = ("net_price_display", "cost_base", "profit_base")
 
     @admin.display(description="مبلغ خالص")
     def net_price_display(self, obj):
@@ -103,3 +103,27 @@ class SaleAdmin(admin.ModelAdmin):
             self.message_user(request, f"{done} فاکتور فروش باطل شد.")
         else:
             self.message_user(request, "فاکتوری باطل نشد", messages.ERROR)
+
+
+@admin.register(ProfitAllocation)
+class ProfitAllocationAdmin(admin.ModelAdmin):
+    list_display = (
+        "date",
+        "party",
+        "kind",
+        "amount_base",
+        "share_percent",
+        "sale_line",
+    )
+    list_filter = ("kind",)
+    search_fields = ("party__name", "sale_line__unit__uid")
+    date_hierarchy = "date"
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
