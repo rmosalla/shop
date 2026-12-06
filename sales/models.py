@@ -219,12 +219,14 @@ class SaleLine(TimeStamped):
     def _check_unit(self):
         if self.unit_id is None:
             return
-        if self.unit.status != Unit.Status.IN_STOCK:
-            stored = self._stored_sale_id()
-            if stored is None or stored != self.sale_id:
-                raise ValidationError(
-                    {"unit": f"دستگاه {self.unit.uid} در انبار موجود نیست."}
-                )
+        stored_status = (
+            Unit.objects.filter(pk=self.unit_id)
+            .values_list("status", flat=True)
+            .first()
+        )
+        if stored_status != Unit.Status.IN_STOCK:
+            if self._stored_sale_id() is None:
+                raise ValidationError({"unit": "این دستگاه در انبار موجود نیست."})
         in_other_draft = (
             SaleLine.objects.filter(
                 unit_id=self.unit_id, sale__status=Sale.Status.DRAFT
