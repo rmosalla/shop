@@ -4,6 +4,7 @@ from django.core.exceptions import ValidationError
 from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
 
+from catalog.models import Category, Product
 from core.models import Party, Period, TimeStamped, round_to_base
 from inventory.models import Unit
 
@@ -315,3 +316,160 @@ class ProfitAllocation(TimeStamped):
 
     def delete(self, *args, **kwargs):
         raise ValidationError("سهم سود قابل حذف نیست.")
+
+
+class CommissionRule(TimeStamped):
+    """قانون پورسانت فروشنده. برای هر ردیف فروش اولین قانون منطبق اعمال می‌شود."""
+
+    class Basis(models.TextChoices):
+        PERCENT_OF_SALE = "pct_sale", "درصد از فروش"
+        PERCENT_OF_PROFIT = "pct_profit", "درصد از سود"
+        FIXED_PER_ITEM = "fixed", "مبلغ ثابت برای هر دستگاه"
+
+    name = models.CharField(max_length=100, verbose_name="نام قانون")
+    seller = models.ForeignKey(
+        Party,
+        null=True,
+        blank=True,
+        on_delete=models.PROTECT,
+        limit_choices_to={"is_seller": True},
+        related_name="commission_rules",
+        verbose_name="فروشنده",
+        help_text="خالی یعنی همه‌ی فروشنده‌ها.",
+    )
+    category = models.ForeignKey(
+        Category,
+        null=True,
+        blank=True,
+        on_delete=models.PROTECT,
+        related_name="commission_rules",
+        verbose_name="دسته‌بندی",
+        help_text="خالی یعنی همه‌ی دسته‌ها؛ زیردسته‌ها هم شامل می‌شوند.",
+    )
+    product = models.ForeignKey(
+        Product,
+        null=True,
+        blank=True,
+        on_delete=models.PROTECT,
+        related_name="commission_rules",
+        verbose_name="کالا",
+        help_text="خالی یعنی همه‌ی کالاها.",
+    )
+    basis = models.CharField(
+        max_length=12, choices=Basis.choices, verbose_name="مبنای محاسبه"
+    )
+    value = models.DecimalField(
+        max_digits=18,
+        decimal_places=2,
+        validators=[MinValueValidator(Decimal("0.01"))],
+        verbose_name="مقدار",
+        help_text="درصد، یا مبلغ ثابت به ارز پایه.",
+    )
+    priority = models.PositiveSmallIntegerField(
+        default=100,
+        verbose_name="اولویت",
+        help_text="عدد کوچک‌تر یعنی مهم‌تر.",
+    )
+    valid_from = models.DateField(null=True, blank=True, verbose_name="از تاریخ")
+    valid_to = models.DateField(null=True, blank=True, verbose_name="تا تاریخ")
+    is_active = models.BooleanField(default=True, verbose_name="فعال")
+
+    class Meta:
+        ordering = ("priority", "id")
+        verbose_name = "قانون پورسانت"
+        verbose_name_plural = "قوانین پورسانت"
+
+    def __str__(self):
+        return self.name
+
+    def clean(self):
+        percent_bases = (self.Basis.PERCENT_OF_SALE, self.Basis.PERCENT_OF_PROFIT)
+        if self.value is not None:
+            if self.basis in percent_bases and self.value > 100:
+                raise ValidationError({"value": "درصد نمی‌تواند بیشتر از ۱۰۰ باشد."})
+            if (
+                self.basis == self.Basis.FIXED_PER_ITEM
+                and round_to_base(self.value) != self.value
+            ):
+                raise ValidationError(
+                    {"value": "مبلغ بیش از اعشار مجاز ارز پایه دارد."}
+                )
+        if self.valid_from and self.valid_to and self.valid_from > self.valid_to:
+            raise ValidationError(
+                {"valid_to": "تاریخ پایان نمی‌تواند قبل از تاریخ شروع باشد."}
+            )
+        super().clean()
+
+
+class CommissionEntry(TimeStamped):
+    """پورسانت یک ردیف فروش. ویرایش و حذف ندارد."""
+
+    class Kind(models.TextChoices):
+        SALE = "sale", "فروش"
+        REVERSAL = "reversal", "ابطال"
+
+    sale_line = models.ForeignKey(
+        SaleLine,
+        on_delete=models.PROTECT,
+        related_name="commissions",
+        verbose_name="ردیف فروش",
+    )
+    seller = models.ForeignKey(
+        Party,
+        on_delete=models.PROTECT,
+        related_name="commissions",
+        verbose_name="فروشنده",
+    )
+    rule = models.ForeignKey(
+        CommissionRule,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="entries",
+        verbose_name="قانون",
+    )
+    rule_name = models.CharField(max_length=100, verbose_name="نام قانون")
+    basis = models.CharField(
+        max_length=12, choices=CommissionRule.Basis.choices, verbose_name="مبنا"
+    )
+    rule_value = models.DecimalField(
+        max_digits=18, decimal_places=2, verbose_name="مقدار قانون"
+    )
+    kind = models.CharField(max_length=10, choices=Kind.choices, verbose_name="نوع")
+    date = models.DateField(verbose_name="تاریخ")
+    amount_base = models.DecimalField(
+        max_digits=18, decimal_places=2, verbose_name="مبلغ پورسانت"
+    )
+    reverses = models.OneToOneField(
+        "self",
+        null=True,
+        blank=True,
+        on_delete=models.PROTECT,
+        related_name="reversed_by",
+        verbose_name="ابطال‌کننده‌ی",
+    )
+
+    class Meta:
+        ordering = ("date", "id")
+        verbose_name = "پورسانت"
+        verbose_name_plural = "پورسانت‌ها"
+
+    def __str__(self):
+        return f"{self.seller.name}: {self.amount_base}"
+
+    def _check(self):
+        if self.amount_base is not None and self.amount_base == 0:
+            raise ValidationError({"amount_base": "مبلغ پورسانت نمی‌تواند صفر باشد."})
+
+    def save(self, *args, **kwargs):
+        if self.pk is not None:
+            raise ValidationError("پورسانت قابل ویرایش نیست.")
+        self._check()
+        super().save(*args, **kwargs)
+
+    def clean(self):
+        self._check()
+        super().clean()
+
+    def delete(self, *args, **kwargs):
+        raise ValidationError("پورسانت قابل حذف نیست.")

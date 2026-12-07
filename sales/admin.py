@@ -3,7 +3,7 @@ from django.core.exceptions import ValidationError
 
 from core.models import format_base
 
-from .models import ProfitAllocation, Sale, SaleLine
+from .models import CommissionEntry, CommissionRule, ProfitAllocation, Sale, SaleLine
 from .services import cancel_sale, confirm_sale
 
 
@@ -117,6 +117,39 @@ class ProfitAllocationAdmin(admin.ModelAdmin):
     )
     list_filter = ("kind",)
     search_fields = ("party__name", "sale_line__unit__uid")
+    date_hierarchy = "date"
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+
+@admin.register(CommissionRule)
+class CommissionRuleAdmin(admin.ModelAdmin):
+    list_display = (
+        "name",
+        "basis",
+        "value",
+        "seller",
+        "category",
+        "product",
+        "priority",
+        "is_active",
+    )
+    list_filter = ("basis", "is_active")
+    search_fields = ("name", "seller__name")
+
+
+@admin.register(CommissionEntry)
+class CommissionEntryAdmin(admin.ModelAdmin):
+    list_display = ("date", "seller", "kind", "amount_base", "rule_name", "sale_line")
+    list_filter = ("kind", "basis")
+    search_fields = ("seller__name", "rule_name", "sale_line__unit__uid")
     date_hierarchy = "date"
 
     def has_add_permission(self, request):

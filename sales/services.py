@@ -7,7 +7,8 @@ from core.models import Period, get_base_currency_code
 from inventory.models import Unit
 from ledger.models import LedgerEntry
 
-from .models import ProfitAllocation, Sale
+from .commission import commission_amount, find_rule
+from .models import CommissionEntry, ProfitAllocation, Sale
 from .profit import split_profit
 
 SALE_REF = Sale._meta.label
@@ -104,6 +105,47 @@ def _reverse_allocations(sale):
         )
 
 
+def _record_commission(sale, line):
+    rule = find_rule(sale, line)
+    if rule is None:
+        return None
+    amount = commission_amount(rule, line)
+    if amount == 0:
+        return None
+    return CommissionEntry.objects.create(
+        sale_line=line,
+        seller=sale.seller,
+        rule=rule,
+        rule_name=rule.name,
+        basis=rule.basis,
+        rule_value=rule.value,
+        kind=CommissionEntry.Kind.SALE,
+        date=sale.date,
+        amount_base=amount,
+    )
+
+
+def _reverse_commissions(sale):
+    originals = CommissionEntry.objects.filter(
+        sale_line__sale=sale,
+        kind=CommissionEntry.Kind.SALE,
+        reversed_by__isnull=True,
+    )
+    for original in originals:
+        CommissionEntry.objects.create(
+            sale_line=original.sale_line,
+            seller=original.seller,
+            rule=original.rule,
+            rule_name=original.rule_name,
+            basis=original.basis,
+            rule_value=original.rule_value,
+            kind=CommissionEntry.Kind.REVERSAL,
+            date=original.date,
+            amount_base=-original.amount_base,
+            reverses=original,
+        )
+
+
 def confirm_sale(sale, user=None):
     """فاکتور فروش پیش‌نویس را ثبت می‌کند.
 
@@ -130,6 +172,7 @@ def confirm_sale(sale, user=None):
             unit.status = Unit.Status.SOLD
             unit.save()
             _allocate_profit(sale, line, shares)
+            _record_commission(sale, line)
             total += line.net_price
         _record_sale_receivable(sale, total, user)
         sale.status = Sale.Status.CONFIRMED
@@ -158,6 +201,7 @@ def cancel_sale(sale, user=None):
             line.unit.save()
         _reverse_sale_receivable(sale, user)
         _reverse_allocations(sale)
+        _reverse_commissions(sale)
         sale.status = Sale.Status.CANCELLED
         sale.save()
         return lines
