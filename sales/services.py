@@ -8,7 +8,7 @@ from inventory.models import Unit
 from ledger.models import LedgerEntry
 
 from .commission import commission_amount, find_rule
-from .models import CommissionEntry, ProfitAllocation, Sale
+from .models import CommissionEntry, ProfitAllocation, Sale, SaleLine, SaleReturn
 from .profit import split_profit
 
 SALE_REF = Sale._meta.label
@@ -189,6 +189,10 @@ def cancel_sale(sale, user=None):
         if not is_confirmed:
             raise ValidationError("فقط فاکتور فروش ثبت‌شده قابل ابطال است.")
         Period.assert_date_open(sale.date)
+        if SaleReturn.objects.filter(sale_line__sale=sale).exists():
+            raise ValidationError(
+                "برای این فاکتور برگشت از فروش ثبت شده و ابطال کامل ممکن نیست."
+            )
         lines = list(sale.lines.select_related("unit"))
         blocked = [line.unit for line in lines if line.unit.status != Unit.Status.SOLD]
         if blocked:
@@ -205,3 +209,101 @@ def cancel_sale(sale, user=None):
         sale.status = Sale.Status.CANCELLED
         sale.save()
         return lines
+
+
+def _reverse_line_receivable(line, return_date, amount, user):
+    """طلب مشتری را برای این ردیف کم می‌کند (با تاریخ برگشت)."""
+    if amount == 0:
+        return None
+    original = LedgerEntry.objects.filter(
+        ref_model=SALE_REF, ref_id=line.sale_id, kind=LedgerEntry.Kind.SALE
+    ).first()
+    if original is None:
+        return None
+    entry = LedgerEntry(
+        party=original.party,
+        date=return_date,
+        kind=LedgerEntry.Kind.RETURN,
+        description=f"برگشت دستگاه {line.unit.uid} از فاکتور فروش {_title(line.sale)}",
+        amount=-amount,
+        currency=original.currency,
+        exchange_rate=original.exchange_rate,
+        base_amount=-amount,
+        ref_model=SaleReturn._meta.label,
+        ref_id=line.pk,
+        created_by=user,
+    )
+    entry.full_clean()
+    entry.save()
+    return entry
+
+
+def _reverse_line_profit(line, return_date):
+    originals = ProfitAllocation.objects.filter(
+        sale_line=line,
+        kind=ProfitAllocation.Kind.SALE,
+        reversed_by__isnull=True,
+    )
+    for original in originals:
+        ProfitAllocation.objects.create(
+            sale_line=line,
+            party=original.party,
+            kind=ProfitAllocation.Kind.REVERSAL,
+            date=return_date,
+            share_percent=original.share_percent,
+            amount_base=-original.amount_base,
+            reverses=original,
+        )
+
+
+def _reverse_line_commissions(line, return_date):
+    originals = CommissionEntry.objects.filter(
+        sale_line=line,
+        kind=CommissionEntry.Kind.SALE,
+        reversed_by__isnull=True,
+    )
+    for original in originals:
+        CommissionEntry.objects.create(
+            sale_line=line,
+            seller=original.seller,
+            rule=original.rule,
+            rule_name=original.rule_name,
+            basis=original.basis,
+            rule_value=original.rule_value,
+            kind=CommissionEntry.Kind.REVERSAL,
+            date=return_date,
+            amount_base=-original.amount_base,
+            reverses=original,
+        )
+
+
+def return_sale_line(line, return_date, reason="", user=None):
+    """یک دستگاه فروخته‌شده را برمی‌گرداند و آثار مالی آن را در تاریخ برگشت ثبت می‌کند."""
+    with transaction.atomic():
+        line = (
+            SaleLine.objects.select_related("sale", "unit").filter(pk=line.pk).first()
+        )
+        if line is None or line.sale.status != Sale.Status.CONFIRMED:
+            raise ValidationError("فقط ردیف فاکتور فروش ثبت‌شده قابل برگشت است.")
+        if SaleReturn.objects.filter(sale_line=line).exists():
+            raise ValidationError("این دستگاه قبلاً برگشت خورده است.")
+        if return_date < line.sale.date:
+            raise ValidationError("تاریخ برگشت نمی‌تواند قبل از تاریخ فروش باشد.")
+        Period.assert_date_open(return_date)
+        unit = Unit.objects.select_for_update().get(pk=line.unit_id)
+        if unit.status != Unit.Status.SOLD:
+            raise ValidationError(f"دستگاه {unit.uid} در وضعیت فروخته‌شده نیست.")
+        amount = line.net_price
+        unit.status = Unit.Status.IN_STOCK
+        unit.save()
+        sale_return = SaleReturn.objects.create(
+            sale_line=line,
+            date=return_date,
+            amount_base=amount,
+            reason=reason,
+            created_by=user,
+        )
+        _reverse_line_receivable(line, return_date, amount, user)
+        _reverse_line_profit(line, return_date)
+        _reverse_line_commissions(line, return_date)
+        return sale_return

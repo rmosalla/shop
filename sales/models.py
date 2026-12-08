@@ -1,5 +1,6 @@
 from decimal import Decimal
 
+from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
@@ -473,3 +474,43 @@ class CommissionEntry(TimeStamped):
 
     def delete(self, *args, **kwargs):
         raise ValidationError("پورسانت قابل حذف نیست.")
+
+
+class SaleReturn(TimeStamped):
+    """برگشت یک دستگاه از فاکتور فروش ثبت‌شده. ویرایش و حذف ندارد."""
+
+    sale_line = models.OneToOneField(
+        SaleLine,
+        on_delete=models.PROTECT,
+        related_name="sale_return",
+        verbose_name="ردیف فروش",
+    )
+    date = models.DateField(verbose_name="تاریخ برگشت")
+    amount_base = models.DecimalField(
+        max_digits=18, decimal_places=2, verbose_name="مبلغ برگشت"
+    )
+    reason = models.CharField(max_length=300, blank=True, verbose_name="دلیل")
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="+",
+        verbose_name="ثبت‌کننده",
+    )
+
+    class Meta:
+        ordering = ("-date", "-id")
+        verbose_name = "برگشت از فروش"
+        verbose_name_plural = "برگشت‌های فروش"
+
+    def __str__(self):
+        return f"برگشت {self.sale_line.unit.uid}"
+
+    def save(self, *args, **kwargs):
+        if self.pk is not None:
+            raise ValidationError("برگشت از فروش قابل ویرایش نیست.")
+        super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise ValidationError("برگشت از فروش قابل حذف نیست.")

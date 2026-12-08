@@ -46,6 +46,7 @@ INSTALLED_APPS = [
     "ledger",
     "data_import",
     "sales",
+    "settlement",
 ]
 AUTH_USER_MODEL = "accounts.User"
 LANGUAGE_CODE = "fa"

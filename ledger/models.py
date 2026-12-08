@@ -26,6 +26,8 @@ class LedgerEntry(TimeStamped):
         PAYMENT_IN = "payment_in", "دریافت وجه"
         REVERSAL = "reversal", "ابطال"
         ADJUSTMENT = "adjustment", "اصلاحی"
+        SETTLEMENT = "settlement", "تسویه دوره"
+        RETURN = "return", "برگشت از فروش"
 
     party = models.ForeignKey(
         Party,
