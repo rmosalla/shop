@@ -85,6 +85,7 @@ class LedgerEntry(TimeStamped):
         ordering = ("date", "id")
         verbose_name = "ردیف دفتر کل"
         verbose_name_plural = "ردیف‌های دفتر کل"
+        permissions = (("view_all_ledger", "دیدن دفتر کل همه‌ی افراد"),)
 
     def __str__(self):
         return f"{self.party.name}: {self.amount} {self.currency}"
@@ -230,6 +231,7 @@ class Payment(TimeStamped):
         ordering = ("-date", "-id")
         verbose_name = "پرداخت"
         verbose_name_plural = "پرداخت‌ها"
+        permissions = (("void_payment", "ابطال پرداخت"),)
 
     def __str__(self):
         return f"{self.party.name}: {self.amount} {self.currency}"

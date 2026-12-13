@@ -61,6 +61,10 @@ class Purchase(TimeStamped):
         ordering = ("-date", "-id")
         verbose_name = "فاکتور خرید"
         verbose_name_plural = "فاکتورهای خرید"
+        permissions = (
+            ("confirm_purchase", "ثبت فاکتور خرید"),
+            ("cancel_purchase", "ابطال فاکتور خرید"),
+        )
 
     def __str__(self):
         return f"{self.supplier.name} - {self.date}"

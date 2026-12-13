@@ -54,6 +54,11 @@ class Sale(TimeStamped):
         ordering = ("-date", "-id")
         verbose_name = "فاکتور فروش"
         verbose_name_plural = "فاکتورهای فروش"
+        permissions = (
+            ("confirm_sale", "ثبت فاکتور فروش"),
+            ("cancel_sale", "ابطال فاکتور فروش"),
+            ("view_all_sales", "دیدن همه‌ی فروش‌ها"),
+        )
 
     def __str__(self):
         return f"{self.customer.name} - {self.date}"
@@ -168,6 +173,7 @@ class SaleLine(TimeStamped):
         )
         verbose_name = "ردیف فاکتور فروش"
         verbose_name_plural = "ردیف‌های فاکتور فروش"
+        permissions = (("return_saleline", "برگشت از فروش"),)
 
     def __str__(self):
         return f"{self.unit.uid}: {self.net_price}"
@@ -297,6 +303,7 @@ class ProfitAllocation(TimeStamped):
         ordering = ("date", "id")
         verbose_name = "سهم سود"
         verbose_name_plural = "سهم‌های سود"
+        permissions = (("view_all_profit", "دیدن سود همه‌ی افراد"),)
 
     def __str__(self):
         return f"{self.party.name}: {self.amount_base}"
@@ -454,6 +461,7 @@ class CommissionEntry(TimeStamped):
         ordering = ("date", "id")
         verbose_name = "پورسانت"
         verbose_name_plural = "پورسانت‌ها"
+        permissions = (("view_all_commissions", "دیدن پورسانت همه‌ی افراد"),)
 
     def __str__(self):
         return f"{self.seller.name}: {self.amount_base}"

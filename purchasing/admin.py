@@ -107,7 +107,7 @@ class PurchaseAdmin(admin.ModelAdmin):
             return False
         return super().has_delete_permission(request, obj)
 
-    @admin.action(description="ثبت فاکتورهای انتخاب‌شده")
+    @admin.action(description="ثبت فاکتورهای انتخاب‌شده", permissions=["confirm"])
     def confirm_selected(self, request, queryset):
         done = 0
         units_count = 0
@@ -131,7 +131,7 @@ class PurchaseAdmin(admin.ModelAdmin):
         else:
             self.message_user(request, "فاکتوری ثبت نشد", messages.ERROR)
 
-    @admin.action(description="ابطال فاکتورهای انتخاب‌شده")
+    @admin.action(description="ابطال فاکتورهای انتخاب‌شده", permissions=["cancel"])
     def cancel_selected(self, request, queryset):
         done = 0
         units_count = 0
@@ -154,6 +154,12 @@ class PurchaseAdmin(admin.ModelAdmin):
             )
         else:
             self.message_user(request, "فاکتوری باطل نشد", messages.ERROR)
+
+    def has_confirm_permission(self, request):
+        return request.user.has_perm("purchasing.confirm_purchase")
+
+    def has_cancel_permission(self, request):
+        return request.user.has_perm("purchasing.cancel_purchase")
 
 
 @admin.register(PurchaseLineOwnership)

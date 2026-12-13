@@ -196,6 +196,11 @@ class StoreSettings(models.Model):
     enabled_modules = models.JSONField(
         default=list, blank=True, verbose_name="ماژول‌های فعال"
     )
+    partners_see_all_profit = models.BooleanField(
+        default=False,
+        verbose_name="شریک‌ها سود همه را ببینند",
+        help_text="اگر خاموش باشد، هر شریک فقط سهم‌های خودش را می‌بیند.",
+    )
 
     class Meta:
         verbose_name = "تنظیمات فروشگاه"
@@ -296,6 +301,7 @@ class Period(TimeStamped):
         ordering = ("-start_date",)
         verbose_name = "دوره"
         verbose_name_plural = "دوره‌ها"
+        permissions = (("settle_period", "تسویه و بستن دوره"),)
 
     def __str__(self):
         return self.name

@@ -2,17 +2,23 @@ from django import forms
 from django.contrib import admin, messages
 from django.core.exceptions import ValidationError
 
+from core.admin_mixins import OwnRowsAdminMixin
 from core.models import currency_choices, get_base_currency_code
 
 from .models import LedgerEntry, Payment
 
 
 @admin.register(LedgerEntry)
-class LedgerEntryAdmin(admin.ModelAdmin):
+class LedgerEntryAdmin(OwnRowsAdminMixin, admin.ModelAdmin):
+    own_rows_field = "party"
+    view_all_permission = "ledger.view_all_ledger"
     list_display = ("date", "party", "kind", "amount", "currency", "base_amount")
     list_filter = ("kind", "currency")
     search_fields = ("party__name", "description")
     date_hierarchy = "date"
+
+    def has_add_permission(self, request):
+        return False
 
     def has_change_permission(self, request, obj=None):
         return False
@@ -36,7 +42,9 @@ class PaymentAdminForm(forms.ModelForm):
 
 
 @admin.register(Payment)
-class PaymentAdmin(admin.ModelAdmin):
+class PaymentAdmin(OwnRowsAdminMixin, admin.ModelAdmin):
+    own_rows_field = "party"
+    view_all_permission = "ledger.view_all_ledger"
     form = PaymentAdminForm
     list_display = (
         "date",
@@ -63,7 +71,10 @@ class PaymentAdmin(admin.ModelAdmin):
     def has_delete_permission(self, request, obj=None):
         return False
 
-    @admin.action(description="ابطال پرداخت‌های انتخاب‌شده")
+    def has_void_permission(self, request):
+        return request.user.has_perm("ledger.void_payment")
+
+    @admin.action(description="ابطال پرداخت‌های انتخاب‌شده", permissions=["void"])
     def void_selected(self, request, queryset):
         done = 0
         for payment in queryset:

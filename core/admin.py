@@ -17,6 +17,8 @@ class PartyAdmin(admin.ModelAdmin):
         "is_seller",
         "is_active",
         "is_owner",
+        "user",
+        "is_owner",
     )
     list_filter = (
         "is_supplier",

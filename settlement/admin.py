@@ -52,7 +52,7 @@ admin.site.unregister(Period)
 class PeriodSettlementAdmin(PeriodAdmin):
     actions = ("preview_selected", "settle_selected")
 
-    @admin.action(description="پیش‌نمایش تسویه‌ی دوره‌های انتخاب‌شده")
+    @admin.action(description="پیش‌نمایش تسویه‌ی دوره‌های انتخاب‌شده", permissions=["view"])
     def preview_selected(self, request, queryset):
         for period in queryset:
             if period.status != Period.Status.OPEN:
@@ -76,7 +76,7 @@ class PeriodSettlementAdmin(PeriodAdmin):
                     f"جمع {format_base(row.net_base)}",
                 )
 
-    @admin.action(description="تسویه و بستن دوره‌های انتخاب‌شده")
+    @admin.action(description="تسویه و بستن دوره‌های انتخاب‌شده", permissions=["settle"])
     def settle_selected(self, request, queryset):
         done = 0
         for period in queryset:
@@ -93,3 +93,6 @@ class PeriodSettlementAdmin(PeriodAdmin):
             self.message_user(request, f"{done} دوره تسویه و بسته شد.")
         else:
             self.message_user(request, "دوره‌ای تسویه نشد", messages.ERROR)
+
+    def has_settle_permission(self, request):
+        return request.user.has_perm("core.settle_period")

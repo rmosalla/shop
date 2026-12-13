@@ -115,6 +115,7 @@ class Unit(TimeStamped):
         ordering = ("-in_stock_since", "-id")
         verbose_name = "دستگاه"
         verbose_name_plural = "دستگاه‌ها"
+        permissions = (("view_unit_cost", "دیدن بهای خرید دستگاه"),)
 
     def __str__(self):
         return self.uid or "دستگاه جدید"
