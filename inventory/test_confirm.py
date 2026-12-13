@@ -8,7 +8,7 @@ from catalog.models import Category, Product, Variant
 from core.models import Currency, Party, Period
 from purchasing.models import Purchase, PurchaseLine, PurchaseLineOwnership
 
-from .models import Unit, UnitOwnership
+from .models import StockMovement, Unit, UnitOwnership
 from .services import confirm_purchase
 
 
@@ -54,6 +54,7 @@ class ConfirmPurchaseBase(TestCase):
         self.assertEqual(UnitOwnership.objects.count(), 0)
         self.purchase.refresh_from_db()
         self.assertEqual(self.purchase.status, Purchase.Status.DRAFT)
+        self.assertEqual(StockMovement.objects.count(), 0)
 
 
 class ConfirmPurchaseSuccessTests(ConfirmPurchaseBase):
@@ -208,13 +209,12 @@ class ConfirmPurchaseRejectionTests(ConfirmPurchaseBase):
         Currency.objects.filter(code="AED").update(is_active=False)
         self.assert_rejected_and_nothing_changed()
 
-    def test_quantity_tracked_line(self):
-        self.add_line(variant=self.quantity_variant())
-        self.assert_rejected_and_nothing_changed()
-
     def test_nothing_is_created_when_a_later_line_fails(self):
         self.add_line(qty=2)
-        self.add_line(qty=1, variant=self.quantity_variant())
+        bad = self.add_line(qty=1, price="1600000")
+        PurchaseLineOwnership.objects.create(
+            line=bad, party=self.owner, share_percent=Decimal("60")
+        )
         self.assert_rejected_and_nothing_changed()
 
     def test_ownership_total_not_hundred(self):

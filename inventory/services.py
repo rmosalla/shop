@@ -1,13 +1,20 @@
 from django.core.exceptions import ValidationError
 from django.db import transaction
 
+from catalog.models import Product
 from core.models import Period, round_to_base
 from ledger.models import LedgerEntry
-from purchasing.models import Purchase
+from purchasing.models import Purchase, PurchaseLine
 
-from .models import Unit, UnitOwnership
+from .models import StockMovement, Unit, UnitOwnership
 
 PURCHASE_REF = Purchase._meta.label
+LINE_REF = PurchaseLine._meta.label
+STOCK_EVENTS_AFTER_PURCHASE = (
+    StockMovement.Kind.SALE,
+    StockMovement.Kind.SALE_RETURN,
+    StockMovement.Kind.ADJUSTMENT,
+)
 
 
 def _title(purchase):
@@ -64,8 +71,68 @@ def _reverse_purchase_debt(purchase, user):
     return entry
 
 
+def _is_quantity(line):
+    return line.variant.product.tracking_type == Product.Tracking.QUANTITY
+
+
+def _stock_in(line, purchase, user):
+    movement = StockMovement(
+        variant=line.variant,
+        kind=StockMovement.Kind.PURCHASE,
+        date=purchase.date,
+        qty=line.qty,
+        total_cost_base=line.total_base,
+        ref_model=LINE_REF,
+        ref_id=line.pk,
+        created_by=user,
+    )
+    movement.full_clean()
+    movement.save()
+    return movement
+
+
+def _stock_out(movement, user):
+    reversal = StockMovement(
+        variant=movement.variant,
+        kind=StockMovement.Kind.PURCHASE_CANCEL,
+        date=movement.date,
+        qty=-movement.qty,
+        total_cost_base=-movement.total_cost_base,
+        ref_model=movement.ref_model,
+        ref_id=movement.ref_id,
+        reverses=movement,
+        created_by=user,
+    )
+    reversal.full_clean()
+    reversal.save()
+    return reversal
+
+
+def _purchase_movements(purchase):
+    return list(
+        StockMovement.objects.filter(
+            ref_model=LINE_REF,
+            ref_id__in=purchase.lines.values("pk"),
+            kind=StockMovement.Kind.PURCHASE,
+            reversed_by__isnull=True,
+        ).select_related("variant")
+    )
+
+
+def _has_later_stock_events(movement):
+    return StockMovement.objects.filter(
+        variant_id=movement.variant_id,
+        pk__gt=movement.pk,
+        kind__in=STOCK_EVENTS_AFTER_PURCHASE,
+    ).exists()
+
+
 def confirm_purchase(purchase, user=None):
-    """فاکتور پیش‌نویس را ثبت می‌کند: دستگاه‌ها و بدهی تأمین‌کننده را می‌سازد."""
+    """فاکتور پیش‌نویس را ثبت می‌کند.
+
+    کالای سریال‌دار دستگاه می‌سازد، کالای تعدادی حرکت موجودی؛
+    و بدهی تأمین‌کننده ثبت می‌شود. خروجی: دستگاه‌های ساخته‌شده.
+    """
     with transaction.atomic():
         if purchase.pk is None or not purchase.is_draft:
             raise ValidationError("فقط فاکتور پیش‌نویس قابل ثبت است")
@@ -76,6 +143,14 @@ def confirm_purchase(purchase, user=None):
         units = []
         for line in lines:
             line.full_clean()
+            if _is_quantity(line):
+                if line.ownerships.exists():
+                    raise ValidationError(
+                        "برای کالای تعدادی، سهم ردیف پشتیبانی نمی‌شود؛ "
+                        "سهم از «سهم پیش‌فرض کانفیگ» خوانده می‌شود."
+                    )
+                _stock_in(line, purchase, user)
+                continue
             shares = line.resolve_ownership()
             for _ in range(line.qty):
                 unit = Unit(
@@ -101,7 +176,7 @@ def confirm_purchase(purchase, user=None):
 
 
 def cancel_purchase(purchase, user=None):
-    """فاکتور ثبت‌شده را باطل می‌کند، دستگاه‌ها را خارج و بدهی را خنثی می‌کند."""
+    """فاکتور ثبت‌شده را باطل می‌کند: دستگاه‌ها خارج، موجودی کم و بدهی خنثی می‌شود."""
     with transaction.atomic():
         is_confirmed = Purchase.objects.filter(
             pk=purchase.pk, status=Purchase.Status.CONFIRMED
@@ -116,9 +191,18 @@ def cancel_purchase(purchase, user=None):
             raise ValidationError(
                 f"دستگاه‌های زیر دیگر موجود نیستند و فاکتور قابل ابطال نیست: {codes}"
             )
+        movements = _purchase_movements(purchase)
+        stuck = [m.variant.sku for m in movements if _has_later_stock_events(m)]
+        if stuck:
+            raise ValidationError(
+                "بعد از این خرید، فروش یا اصلاح موجودی این کانفیگ‌ها ثبت شده "
+                "و ابطال ممکن نیست: " + "، ".join(stuck)
+            )
         for unit in units:
             unit.status = Unit.Status.WRITTEN_OFF
             unit.save()
+        for movement in movements:
+            _stock_out(movement, user)
         _reverse_purchase_debt(purchase, user)
         purchase.status = Purchase.Status.CANCELLED
         purchase.save()

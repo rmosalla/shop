@@ -1,11 +1,13 @@
 from decimal import Decimal
 
+from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models, transaction
+from django.db.models import Sum
 
 from catalog.models import Product, Variant
-from core.models import Party, TimeStamped
+from core.models import Party, Period, TimeStamped, round_to_base
 from purchasing.models import PurchaseLine
 
 
@@ -201,4 +203,193 @@ class UnitOwnership(TimeStamped):
             raise ValidationError(
                 {"party": "فقط صاحب فروشگاه یا شریک می‌تواند سهم داشته باشد."}
             )
+        super().clean()
+
+
+class StockMovement(TimeStamped):
+    """دفتر حرکت موجودی کالای تعدادی. بعد از ثبت قابل ویرایش و حذف نیست."""
+
+    class Kind(models.TextChoices):
+        PURCHASE = "purchase", "خرید"
+        PURCHASE_CANCEL = "purchase_cancel", "ابطال خرید"
+        SALE = "sale", "فروش"
+        SALE_RETURN = "sale_return", "برگشت از فروش"
+        ADJUSTMENT = "adjustment", "اصلاح موجودی"
+
+    IN_KINDS = (Kind.PURCHASE, Kind.SALE_RETURN)
+    OUT_KINDS = (Kind.PURCHASE_CANCEL, Kind.SALE)
+
+    variant = models.ForeignKey(
+        Variant,
+        on_delete=models.PROTECT,
+        related_name="movements",
+        verbose_name="کانفیگ",
+    )
+    kind = models.CharField(max_length=20, choices=Kind.choices, verbose_name="نوع")
+    date = models.DateField(verbose_name="تاریخ")
+    qty = models.IntegerField(verbose_name="تعداد", help_text="ورود مثبت و خروج منفی.")
+    total_cost_base = models.DecimalField(
+        max_digits=18,
+        decimal_places=2,
+        verbose_name="بهای کل (ارز پایه)",
+        help_text="هم‌علامت با تعداد.",
+    )
+    ref_model = models.CharField(max_length=50, blank=True, verbose_name="نوع سند مرجع")
+    ref_id = models.PositiveIntegerField(
+        null=True, blank=True, verbose_name="شناسه‌ی سند مرجع"
+    )
+    reverses = models.OneToOneField(
+        "self",
+        null=True,
+        blank=True,
+        on_delete=models.PROTECT,
+        related_name="reversed_by",
+        verbose_name="ابطال‌کننده‌ی",
+    )
+    note = models.CharField(max_length=300, blank=True, verbose_name="یادداشت")
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="+",
+        verbose_name="ثبت‌کننده",
+    )
+
+    class Meta:
+        ordering = ("date", "id")
+        verbose_name = "حرکت موجودی"
+        verbose_name_plural = "حرکت‌های موجودی"
+
+    def __str__(self):
+        return f"{self.variant.sku}: {self.qty:+d}"
+
+    @property
+    def unit_cost(self):
+        if not self.qty:
+            return None
+        return round_to_base(abs(self.total_cost_base) / abs(self.qty))
+
+    def _check(self):
+        if self.pk is None and self.date is not None:
+            Period.assert_date_open(self.date)
+        if self.qty is None or self.total_cost_base is None:
+            return
+        if self.qty == 0:
+            raise ValidationError({"qty": "تعداد نمی‌تواند صفر باشد."})
+        if self.kind in self.IN_KINDS and self.qty < 0:
+            raise ValidationError({"qty": "برای این نوع حرکت، تعداد باید مثبت باشد."})
+        if self.kind in self.OUT_KINDS and self.qty > 0:
+            raise ValidationError({"qty": "برای این نوع حرکت، تعداد باید منفی باشد."})
+        if (self.qty > 0 and self.total_cost_base < 0) or (
+            self.qty < 0 and self.total_cost_base > 0
+        ):
+            raise ValidationError(
+                {"total_cost_base": "علامت بها باید با علامت تعداد یکی باشد."}
+            )
+        if round_to_base(self.total_cost_base) != self.total_cost_base:
+            raise ValidationError(
+                {"total_cost_base": "بها بیش از اعشار مجاز ارز پایه دارد."}
+            )
+        self._check_variant()
+        self._check_reversal()
+        self._check_stock()
+
+    def _check_variant(self):
+        if self.variant_id is None:
+            return
+        if self.variant.product.tracking_type != Product.Tracking.QUANTITY:
+            raise ValidationError({"variant": "فقط کالای تعدادی حرکت موجودی دارد."})
+
+    def _check_reversal(self):
+        if self.kind == self.Kind.PURCHASE_CANCEL and self.reverses_id is None:
+            raise ValidationError(
+                {"reverses": "ابطال خرید باید به حرکت خرید اصلی اشاره کند."}
+            )
+        if self.reverses_id is None:
+            return
+        original = self.reverses
+        matches = (
+            self.kind == self.Kind.PURCHASE_CANCEL
+            and original.kind == self.Kind.PURCHASE
+            and original.variant_id == self.variant_id
+            and original.qty == -self.qty
+            and original.total_cost_base == -self.total_cost_base
+        )
+        if not matches:
+            raise ValidationError(
+                {"reverses": "ابطال باید دقیقاً معکوس یک حرکت خرید باشد."}
+            )
+
+    def _check_stock(self):
+        if self.pk is not None or self.qty > 0 or self.variant_id is None:
+            return
+        on_hand = (
+            StockMovement.objects.filter(variant_id=self.variant_id).aggregate(
+                total=Sum("qty")
+            )["total"]
+            or 0
+        )
+        if on_hand + self.qty < 0:
+            raise ValidationError({"qty": f"موجودی کافی نیست (موجودی: {on_hand})."})
+
+    def save(self, *args, **kwargs):
+        if self.pk is not None:
+            raise ValidationError("حرکت موجودی قابل ویرایش نیست.")
+        self._check()
+        super().save(*args, **kwargs)
+
+    def clean(self):
+        self._check()
+        super().clean()
+
+    def delete(self, *args, **kwargs):
+        raise ValidationError("حرکت موجودی قابل حذف نیست.")
+
+
+class VariantDefaultOwnership(TimeStamped):
+    """سهم پیش‌فرض شرکا از سود کالای تعدادی (لوازم جانبی)."""
+
+    variant = models.ForeignKey(
+        Variant,
+        on_delete=models.CASCADE,
+        related_name="default_owners",
+        verbose_name="کانفیگ",
+    )
+    party = models.ForeignKey(
+        Party,
+        on_delete=models.PROTECT,
+        related_name="variant_default_ownerships",
+        verbose_name="شخص",
+    )
+    share_percent = models.DecimalField(
+        max_digits=5,
+        decimal_places=2,
+        validators=[MinValueValidator(Decimal("0.01")), MaxValueValidator(100)],
+        verbose_name="سهم (٪)",
+    )
+
+    class Meta:
+        ordering = ("id",)
+        constraints = (
+            models.UniqueConstraint(
+                fields=("variant", "party"), name="uniq_variant_default_owner"
+            ),
+        )
+        verbose_name = "سهم پیش‌فرض کانفیگ"
+        verbose_name_plural = "سهم‌های پیش‌فرض کانفیگ"
+
+    def __str__(self):
+        return f"{self.party.name}: {self.share_percent}%"
+
+    def clean(self):
+        if self.party_id is not None and not self.party.can_own:
+            raise ValidationError(
+                {"party": "فقط صاحب فروشگاه یا شریک می‌تواند سهم داشته باشد."}
+            )
+        if (
+            self.variant_id is not None
+            and self.variant.product.tracking_type != Product.Tracking.QUANTITY
+        ):
+            raise ValidationError({"variant": "سهم پیش‌فرض فقط برای کالای تعدادی است."})
         super().clean()

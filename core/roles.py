@@ -49,6 +49,8 @@ ROLES = {
             "ledger.payment": ("view", "add"),
             "settlement.settlement": READ,
             "settlement.settlementline": READ,
+            "inventory.stockmovement": READ,
+            "inventory.variantdefaultownership": EDIT,
         },
         "extra": (
             "core.settle_period",

@@ -378,8 +378,8 @@ def _add_purchase_line(data, product, variant, result, base_currency):
         raise ValidationError(
             "برای ثبت خرید، این ستون‌ها لازم‌اند: " + "، ".join(missing)
         )
-    if product.tracking_type != Product.Tracking.SERIALIZED:
-        raise ValidationError("خرید کالای تعدادی هنوز پشتیبانی نمی‌شود.")
+    # if product.tracking_type != Product.Tracking.SERIALIZED:
+    #     raise ValidationError("خرید کالای تعدادی هنوز پشتیبانی نمی‌شود.")
     supplier = _find_supplier(_text(data.get("supplier")))
     purchase_date = _parse_date(data.get("purchase_date"), HEADERS["purchase_date"])
     qty = _parse_whole(data.get("qty"), HEADERS["qty"], 1)

@@ -124,6 +124,8 @@ class Variant(TimeStamped):
     )
     is_active = models.BooleanField(default=True, verbose_name="فعال")
 
+    NON_DOCUMENT_RELATIONS = frozenset({"default_owners"})
+
     class Meta:
         ordering = (
             "product",
@@ -168,12 +170,13 @@ class Variant(TimeStamped):
         super().clean()
 
     def has_documents(self):
-        """آیا هیچ سندی (خرید، فروش و...) به این کانفیگ وصل شده است؟"""
+        """آیا هیچ سندی (خرید، فروش، حرکت موجودی و...) به این کانفیگ وصل شده است؟"""
         if self.pk is None:
             return False
         for relation in self._meta.related_objects:
-            if relation.one_to_many:
-                if getattr(self, relation.get_accessor_name()).exists():
+            name = relation.get_accessor_name()
+            if relation.one_to_many and name not in self.NON_DOCUMENT_RELATIONS:
+                if getattr(self, name).exists():
                     return True
         return False
 

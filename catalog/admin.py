@@ -47,6 +47,26 @@ class VariantAdmin(admin.ModelAdmin):
             return ("sku", "product", "attributes")
         return ("sku",)
 
+    def get_list_display(self, request):
+        columns = (*super().get_list_display(request), "stock_display")
+        if request.user.has_perm("inventory.view_unit_cost"):
+            columns = (*columns, "average_cost_display")
+        return columns
+
+    @admin.display(description="موجودی")
+    def stock_display(self, obj):
+        from inventory.stock import available_qty
+
+        return available_qty(obj)
+
+    @admin.display(description="میانگین بهای خرید")
+    def average_cost_display(self, obj):
+        from core.models import format_base
+        from inventory.stock import average_cost
+
+        cost = average_cost(obj)
+        return "-" if cost is None else format_base(cost)
+
 
 @admin.register(AttributeDefinition)
 class AttributeDefinitionAdmin(admin.ModelAdmin):

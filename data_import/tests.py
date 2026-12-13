@@ -13,8 +13,9 @@ from openpyxl import Workbook, load_workbook
 
 from catalog.models import AttributeDefinition, Category, Product, Variant
 from core.models import Currency, Party, Period
-from inventory.models import Unit
+from inventory.models import StockMovement, Unit
 from inventory.services import confirm_purchase
+from inventory.stock import stock_on_hand
 from ledger.models import LedgerEntry
 from purchasing.models import Purchase, PurchaseLine
 
@@ -454,9 +455,19 @@ class PurchaseImportTests(ImportBase):
         errors = self.errors_of(self.buy())
         self.assertIn("A1", errors[0])
 
-    def test_quantity_tracked_product_cannot_be_bought_yet(self):
-        errors = self.errors_of(self.buy(tracking="تعدادی", ram=None, cpu=None))
-        self.assertIn("تعدادی", errors[0])
+    def test_quantity_tracked_product_can_be_bought(self):
+        self.load(self.buy(tracking="تعدادی", ram=None, cpu=None))
+        line = PurchaseLine.objects.get()
+        self.assertEqual(line.variant.product.tracking_type, Product.Tracking.QUANTITY)
+        self.assertEqual(Purchase.objects.get().status, Purchase.Status.DRAFT)
+        self.assertEqual(StockMovement.objects.count(), 0)
+
+    def test_imported_quantity_purchase_confirms_into_stock(self):
+        self.load(self.buy(tracking="تعدادی", ram=None, cpu=None))
+        confirm_purchase(Purchase.objects.get())
+        variant = Variant.objects.get()
+        self.assertEqual(stock_on_hand(variant), 2)
+        self.assertEqual(Unit.objects.count(), 0)
 
     def test_date_in_closed_period_rejected(self):
         Period.objects.create(

@@ -5,6 +5,7 @@ from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
 
 from ledger.models import LedgerEntry, party_balance
+from purchasing.models import PurchaseLineOwnership
 
 from .models import Unit
 from .services import cancel_purchase, confirm_purchase
@@ -74,7 +75,10 @@ class ConfirmCreatesDebtTests(ConfirmPurchaseBase):
 
     def test_failed_confirmation_creates_no_entry(self):
         self.add_line(qty=2)
-        self.add_line(qty=1, variant=self.quantity_variant())
+        bad = self.add_line(qty=1, price="1600000")
+        PurchaseLineOwnership.objects.create(
+            line=bad, party=self.owner, share_percent=Decimal("60")
+        )
         with self.assertRaises(ValidationError):
             confirm_purchase(self.purchase)
         self.assertEqual(LedgerEntry.objects.count(), 0)
