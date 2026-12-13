@@ -1,3 +1,4 @@
+import hashlib
 from datetime import date, datetime
 from decimal import Decimal
 
@@ -44,16 +45,23 @@ def _plain(value):
     return str(value)
 
 
+def _fingerprint(value):
+    """اثر انگشت یک مقدار محرمانه: برای تشخیص تغییر، بدون ذخیره‌ی خود مقدار."""
+    if not value:
+        return ""
+    return "secret:" + hashlib.sha256(str(value).encode()).hexdigest()[:12]
+
+
 def snapshot(instance):
     """مقدار فیلدهای ذخیره‌شده‌ی یک رکورد (فقط ستون‌های خود جدول)."""
     data = {}
     for field in instance._meta.concrete_fields:
         if field.name in IGNORED_FIELDS:
             continue
-        if field.name in SECRET_FIELDS:
-            data[field.name] = "***"
-            continue
         value = getattr(instance, field.attname)
+        if field.name in SECRET_FIELDS:
+            data[field.name] = _fingerprint(value)
+            continue
         data[field.name] = _plain(value)
     return data
 

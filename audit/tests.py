@@ -105,12 +105,29 @@ class RecordingTests(TestCase):
         AuditEntry.objects.all().delete()
         user = User.objects.create_user(username="u2", password=PASSWORD)
         entry = entries(model="accounts.user", action="create").get()
-        self.assertEqual(entry.changes["password"]["new"], "***")
+        stored = entry.changes["password"]["new"]
+        self.assertTrue(stored.startswith("secret:"))
+        self.assertNotIn(PASSWORD, str(entry.changes))
+        self.assertNotEqual(stored, user.password)
+
+    def test_a_password_change_is_recorded_without_the_value(self):
+        user = User.objects.create_user(username="u2", password=PASSWORD)
         AuditEntry.objects.all().delete()
         user.set_password("another-pass-1")
         user.save()
         entry = entries(model="accounts.user", action="update").get()
+        change = entry.changes["password"]
+        self.assertTrue(change["old"].startswith("secret:"))
+        self.assertTrue(change["new"].startswith("secret:"))
+        self.assertNotEqual(change["old"], change["new"])
         self.assertNotIn("another-pass-1", str(entry.changes))
+        self.assertNotIn(user.password, str(entry.changes))
+
+    def test_saving_the_same_password_records_nothing(self):
+        user = User.objects.create_user(username="u2", password=PASSWORD)
+        AuditEntry.objects.all().delete()
+        user.save()
+        self.assertEqual(AuditEntry.objects.count(), 0)
 
     def test_user_and_ip_come_from_the_context(self):
         tokens = self.as_user()
