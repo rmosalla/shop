@@ -15,6 +15,7 @@ PROJECT_APPS = (
     "sales",
     "ledger",
     "settlement",
+    "audit",
 )
 
 READ = ("view",)
