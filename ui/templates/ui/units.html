@@ -1,0 +1,47 @@
+{% extends "ui/base.html" %}
+{% load ui_extras %}
+{% block title %}موجودی دستگاه‌ها{% endblock %}
+{% block heading %}موجودی دستگاه‌ها{% endblock %}
+{% block content %}
+<form method="get" class="filters">
+  <input type="search" name="q" value="{{ q }}" placeholder="کد، سریال، برند یا مدل">
+  <select name="status">
+    <option value="">همه‌ی وضعیت‌ها</option>
+    {% for value, label in statuses %}<option value="{{ value }}" {% if value == status %}selected{% endif %}>{{ label }}</option>{% endfor %}
+  </select>
+  <select name="condition">
+    <option value="">همه‌ی انواع</option>
+    {% for value, label in conditions %}<option value="{{ value }}" {% if value == condition %}selected{% endif %}>{{ label }}</option>{% endfor %}
+  </select>
+  <button type="submit">جست‌وجو</button>
+</form>
+<p class="muted">{{ page.paginator.count }} دستگاه</p>
+<div class="table-wrap">
+<table>
+  <thead>
+    <tr>
+      <th>کد</th><th>کالا</th><th>کد کانفیگ</th><th>سریال</th><th>نوع</th><th>وضعیت</th>
+      <th>قیمت فروش</th>{% if can_see_cost %}<th>بهای خرید</th>{% endif %}<th>ورود به انبار</th>
+    </tr>
+  </thead>
+  <tbody>
+  {% for unit in page %}
+    <tr>
+      <td>{{ unit.uid }}</td>
+      <td>{{ unit.variant.product }}</td>
+      <td>{{ unit.variant.sku }}</td>
+      <td>{{ unit.serial_number|default:"-" }}</td>
+      <td>{{ unit.get_condition_display }}{% if unit.grade %} ({{ unit.grade }}){% endif %}</td>
+      <td><span class="badge {{ unit.status }}">{{ unit.get_status_display }}</span></td>
+      <td>{{ unit.effective_price_base|money }}</td>
+      {% if can_see_cost %}<td>{{ unit.cost_base|money }}</td>{% endif %}
+      <td>{{ unit.in_stock_since|jdate }}</td>
+    </tr>
+  {% empty %}
+    <tr><td colspan="9" class="muted">موردی پیدا نشد.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% include "ui/_pagination.html" %}
+{% endblock %}

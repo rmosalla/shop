@@ -1,0 +1,38 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}{{ store_name|default:"فروشگاه" }}{% endblock %}</title>
+  <link rel="stylesheet" href="{% static 'ui/app.css' %}">
+</head>
+<body>
+{% if user.is_authenticated %}
+<div class="layout">
+  <aside class="sidebar">
+    <div class="brand">{{ store_name }}</div>
+    <nav>
+      {% for item in menu %}
+      <a href="{{ item.url }}" class="{% if item.active %}active{% endif %}">{{ item.label }}</a>
+      {% endfor %}
+    </nav>
+    <form method="post" action="{% url 'ui:logout' %}" class="logout">
+      {% csrf_token %}
+      <span>{{ user.get_username }}</span>
+      <button type="submit">خروج</button>
+    </form>
+  </aside>
+  <main class="content">
+    {% if messages %}
+    <ul class="messages">{% for message in messages %}<li class="{{ message.tags }}">{{ message }}</li>{% endfor %}</ul>
+    {% endif %}
+    <h1>{% block heading %}{% endblock %}</h1>
+    {% block content %}{% endblock %}
+  </main>
+</div>
+{% else %}
+<main class="center">{% block anonymous %}{% endblock %}</main>
+{% endif %}
+</body>
+</html>

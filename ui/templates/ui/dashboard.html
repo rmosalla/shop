@@ -1,0 +1,23 @@
+{% extends "ui/base.html" %}
+{% load ui_extras %}
+{% block heading %}داشبورد{% endblock %}
+{% block content %}
+{% if has_cards %}
+<div class="cards">
+  {% if units_in_stock is not None %}
+  <div class="card"><div class="label">دستگاه‌های موجود</div><div class="value">{{ units_in_stock }}</div></div>
+  {% endif %}
+  {% if stock_value is not None %}
+  <div class="card"><div class="label">ارزش موجودی (بهای خرید)</div><div class="value">{{ stock_value|money }}</div></div>
+  {% endif %}
+  {% if draft_purchases is not None %}
+  <div class="card"><div class="label">فاکتور خرید پیش‌نویس</div><div class="value">{{ draft_purchases }}</div></div>
+  {% endif %}
+  {% if sales_total is not None %}
+  <div class="card"><div class="label">فروش این ماه ({{ sales_count }} قلم)</div><div class="value">{{ sales_total|money }}</div></div>
+  {% endif %}
+</div>
+{% else %}
+<p>برای حساب شما گزارشی در این صفحه تعریف نشده است. از منوی کنار می‌توانید بخش‌های مجاز را باز کنید.</p>
+{% endif %}
+{% endblock %}

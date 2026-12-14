@@ -1,0 +1,13 @@
+{% extends "ui/base.html" %}
+{% block title %}ورود{% endblock %}
+{% block anonymous %}
+<div class="card login">
+  <h1>ورود به سیستم</h1>
+  <form method="post">
+    {% csrf_token %}
+    {{ form.as_div }}
+    <input type="hidden" name="next" value="{{ next }}">
+    <button type="submit" class="primary">ورود</button>
+  </form>
+</div>
+{% endblock %}

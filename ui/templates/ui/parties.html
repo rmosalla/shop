@@ -1,0 +1,39 @@
+{% extends "ui/base.html" %}
+{% load ui_extras %}
+{% block title %}اشخاص و حساب‌ها{% endblock %}
+{% block heading %}اشخاص و حساب‌ها{% endblock %}
+{% block content %}
+<form method="get" class="filters">
+  <input type="search" name="q" value="{{ q }}" placeholder="نام یا تلفن">
+  <select name="role">
+    {% for value, label in roles %}<option value="{{ value }}" {% if value == role %}selected{% endif %}>{{ label }}</option>{% endfor %}
+  </select>
+  <button type="submit">جست‌وجو</button>
+</form>
+<p class="muted">{{ page.paginator.count }} نفر</p>
+<div class="table-wrap">
+<table>
+  <thead>
+    <tr><th>نام</th><th>تلفن</th><th>نقش</th>{% if show_balance %}<th>مانده (ارز پایه)</th><th>وضعیت حساب</th>{% endif %}</tr>
+  </thead>
+  <tbody>
+  {% for party in page %}
+    <tr>
+      <td>{{ party.name }}{% if not party.is_active %} <span class="muted">(غیرفعال)</span>{% endif %}</td>
+      <td>{{ party.phone|default:"-" }}</td>
+      <td>
+        {% if party.is_owner %}صاحب فروشگاه {% endif %}{% if party.is_partner %}شریک {% endif %}{% if party.is_supplier %}تأمین‌کننده {% endif %}{% if party.is_customer %}مشتری {% endif %}{% if party.is_seller %}فروشنده{% endif %}
+      </td>
+      {% if show_balance %}
+      <td>{{ party.balance|money }}</td>
+      <td>{% if party.balance < 0 %}<span class="neg">بدهی ما</span>{% elif party.balance > 0 %}<span class="pos">طلب ما</span>{% else %}تسویه{% endif %}</td>
+      {% endif %}
+    </tr>
+  {% empty %}
+    <tr><td colspan="5" class="muted">موردی پیدا نشد.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% include "ui/_pagination.html" %}
+{% endblock %}
