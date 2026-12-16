@@ -556,10 +556,28 @@ class ViewTests(ImportBase):
             with self.subTest(url=url):
                 self.assertEqual(self.client.get(url).status_code, 302)
 
-    def test_non_staff_users_are_redirected(self):
+    def test_users_without_permission_get_403_even_when_not_staff(self):
         get_user_model().objects.create_user(username="u", password="x12345678")
         self.client.login(username="u", password="x12345678")
-        self.assertEqual(self.client.get(self.import_url).status_code, 302)
+        self.assertEqual(self.client.get(self.import_url).status_code, 403)
+
+    def test_non_staff_user_with_permission_is_allowed(self):
+        user = get_user_model().objects.create_user(username="n", password="x12345678")
+        user.user_permissions.add(
+            Permission.objects.get(
+                codename="add_product", content_type__app_label="catalog"
+            )
+        )
+        self.client.login(username="n", password="x12345678")
+        self.assertEqual(self.client.get(self.import_url).status_code, 200)
+
+    def test_import_page_shows_the_navigation_menu(self):
+        self.client.force_login(self.admin)
+        response = self.client.get(self.import_url)
+        labels = [item["label"] for item in response.context["menu"]]
+        self.assertIn("ورود از اکسل", labels)
+        active = [item["label"] for item in response.context["menu"] if item["active"]]
+        self.assertEqual(active, ["ورود از اکسل"])
 
     def test_staff_without_permission_gets_403(self):
         get_user_model().objects.create_user(

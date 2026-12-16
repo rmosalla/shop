@@ -1,0 +1,55 @@
+{% extends "ui/base.html" %}
+{% load ui_extras %}
+{% block title %}پرداخت‌ها{% endblock %}
+{% block heading %}پرداخت‌ها{% endblock %}
+{% block content %}
+<div class="actions">
+  {% if can_add %}<a class="btn primary" href="{% url 'ui:payment_create' %}">پرداخت یا دریافت جدید</a>{% endif %}
+</div>
+<form method="get" class="filters">
+  <input type="search" name="q" value="{{ q }}" placeholder="نام شخص یا شرح">
+  <select name="direction">
+    <option value="">همه‌ی انواع</option>
+    {% for value, label in directions %}<option value="{{ value }}" {% if value == direction %}selected{% endif %}>{{ label }}</option>{% endfor %}
+  </select>
+  <select name="status">
+    <option value="">همه‌ی وضعیت‌ها</option>
+    {% for value, label in statuses %}<option value="{{ value }}" {% if value == status %}selected{% endif %}>{{ label }}</option>{% endfor %}
+  </select>
+  <button type="submit">جست‌وجو</button>
+</form>
+<p class="muted">{{ page.paginator.count }} مورد</p>
+<div class="table-wrap">
+<table>
+  <thead>
+    <tr><th>تاریخ</th><th>شخص</th><th>نوع</th><th>روش</th><th>مبلغ</th><th>ارز</th><th>معادل پایه</th><th>وضعیت</th><th></th></tr>
+  </thead>
+  <tbody>
+  {% for row in rows %}
+    <tr>
+      <td>{{ row.payment.date|jdate }}</td>
+      <td>{{ row.payment.party.name }}</td>
+      <td>{{ row.payment.get_direction_display }}</td>
+      <td>{{ row.payment.get_method_display }}</td>
+      <td>{{ row.amount }}</td>
+      <td>{{ row.payment.currency }}</td>
+      <td>{{ row.base }}</td>
+      <td>{{ row.payment.get_status_display }}</td>
+      <td>
+        {% if can_void and row.payment.status == "posted" %}
+        <form method="post" action="{% url 'ui:payment_void' row.payment.pk %}" class="inline"
+              onsubmit="return confirm('این پرداخت باطل شود؟');">
+          {% csrf_token %}
+          <button type="submit">ابطال</button>
+        </form>
+        {% endif %}
+      </td>
+    </tr>
+  {% empty %}
+    <tr><td colspan="9" class="muted">موردی پیدا نشد.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% include "ui/_pagination.html" %}
+{% endblock %}

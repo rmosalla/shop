@@ -1,0 +1,28 @@
+{% extends "ui/base.html" %}
+{% block title %}{{ party.name }}{% endblock %}
+{% block heading %}{{ party.name }}{% endblock %}
+{% block content %}
+<div class="actions">
+  {% if perms.core.change_party %}<a class="btn" href="{% url 'ui:party_edit' party.pk %}">ویرایش</a>{% endif %}
+  {% if perms.ledger.add_payment %}
+  <a class="btn primary" href="{% url 'ui:payment_create' %}?party={{ party.pk }}&direction=out">پرداخت به او</a>
+  <a class="btn primary" href="{% url 'ui:payment_create' %}?party={{ party.pk }}&direction=in">دریافت از او</a>
+  {% endif %}
+  <a class="btn" href="{% url 'ui:parties' %}">بازگشت</a>
+</div>
+
+<div class="card info">
+  <p>تلفن: {{ party.phone|default:"-" }}</p>
+  <p>نقش:
+    {% if party.is_owner %}صاحب فروشگاه {% endif %}{% if party.is_partner %}شریک {% endif %}{% if party.is_supplier %}تأمین‌کننده {% endif %}{% if party.is_customer %}مشتری {% endif %}{% if party.is_seller %}فروشنده{% endif %}
+  </p>
+  <p>حساب کاربری: {% if party.user %}{{ party.user.get_username }}{% else %}-{% endif %}</p>
+  {% if party.note %}<p>یادداشت: {{ party.note }}</p>{% endif %}
+  {% if not party.is_active %}<p class="muted">این شخص غیرفعال است.</p>{% endif %}
+</div>
+
+{% if show_account %}
+<h2>حساب</h2>
+{% include "ui/_account.html" with own=False %}
+{% endif %}
+{% endblock %}

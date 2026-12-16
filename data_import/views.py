@@ -1,4 +1,4 @@
-from django.contrib.admin.views.decorators import staff_member_required
+from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied
 from django.http import HttpResponse
 from django.shortcuts import render
@@ -14,7 +14,7 @@ def _require_permission(request):
         raise PermissionDenied
 
 
-@staff_member_required
+@login_required
 def import_page(request):
     _require_permission(request)
     context = {"errors": [], "result": None}
@@ -32,7 +32,7 @@ def import_page(request):
     return render(request, "data_import/import.html", context)
 
 
-@staff_member_required
+@login_required
 def download_template(request):
     _require_permission(request)
     response = HttpResponse(build_template(), content_type=XLSX_TYPE)

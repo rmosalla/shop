@@ -3,6 +3,9 @@
 {% block title %}اشخاص و حساب‌ها{% endblock %}
 {% block heading %}اشخاص و حساب‌ها{% endblock %}
 {% block content %}
+<div class="actions">
+  {% if perms.core.add_party %}<a class="btn primary" href="{% url 'ui:party_create' %}">شخص جدید</a>{% endif %}
+</div>
 <form method="get" class="filters">
   <input type="search" name="q" value="{{ q }}" placeholder="نام یا تلفن">
   <select name="role">
@@ -19,7 +22,7 @@
   <tbody>
   {% for party in page %}
     <tr>
-      <td>{{ party.name }}{% if not party.is_active %} <span class="muted">(غیرفعال)</span>{% endif %}</td>
+      <td><a href="{% url 'ui:party_detail' party.pk %}">{{ party.name }}</a>{% if not party.is_active %} <span class="muted">(غیرفعال)</span>{% endif %}</td>
       <td>{{ party.phone|default:"-" }}</td>
       <td>
         {% if party.is_owner %}صاحب فروشگاه {% endif %}{% if party.is_partner %}شریک {% endif %}{% if party.is_supplier %}تأمین‌کننده {% endif %}{% if party.is_customer %}مشتری {% endif %}{% if party.is_seller %}فروشنده{% endif %}

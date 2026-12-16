@@ -1,0 +1,13 @@
+{% extends "ui/base.html" %}
+{% block title %}{{ title }}{% endblock %}
+{% block heading %}{{ title }}{% endblock %}
+{% block content %}
+<form method="post" class="card form">
+  {% csrf_token %}
+  {{ form.as_div }}
+  <div class="actions">
+    <button type="submit" class="primary">ثبت</button>
+    {% if cancel_url %}<a href="{{ cancel_url }}" class="btn">انصراف</a>{% endif %}
+  </div>
+</form>
+{% endblock %}

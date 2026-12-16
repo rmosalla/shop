@@ -1,0 +1,6 @@
+{% extends "ui/base.html" %}
+{% block title %}حساب من{% endblock %}
+{% block heading %}حساب من: {{ party.name }}{% endblock %}
+{% block content %}
+{% include "ui/_account.html" with own=True %}
+{% endblock %}
